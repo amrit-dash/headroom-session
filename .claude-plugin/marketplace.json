@@ -1,0 +1,7 @@
+{
+  "name": "headroom-tools",
+  "owner": { "name": "headroom-session" },
+  "plugins": [
+    { "name": "headroom-session", "source": "./headroom-session", "description": "Routes Claude Code through a local headroom compression proxy, with one-click setup and a footer toggle" }
+  ]
+}
