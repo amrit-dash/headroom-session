@@ -11,6 +11,10 @@ export type Headroom = {
   isSwitching: boolean
   /** the band above the prompt is shown */
   isBandOpen: boolean
+  /** the person hid the band; keeps it closed on surfaces where it opens by default (mobile, IDE) */
+  isBandHidden?: boolean
+  /** headroom is on but the proxy is not healthy, so this session went direct */
+  isProxyDown?: boolean
   /** ready: headroom installed; missing: not installed; installing: setup running; unsupported: not macOS */
   setup?: 'ready' | 'missing' | 'installing' | 'unsupported'
   /** the setup step running now, or the last setup error */

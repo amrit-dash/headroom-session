@@ -151,14 +151,19 @@ async function stopProxy($: EngineInterface) {
 // Decides this session's route and records it for the footer and the bar.
 async function apply($: EngineInterface): Promise<Headroom> {
   const cur = await read($, headroom)
-  if (cur.setup === 'installing') return cur
+  if (cur.setup === 'installing') {
+    showStatus($, cur)
+    return cur
+  }
   const isOn = await readIsOn($)
   const setup: Headroom['setup'] = !(await isMac($)) ? 'unsupported' : (await headroomBin($)) ? 'ready' : 'missing'
   let route: Headroom['route'] = 'direct'
   let why: string
+  let isProxyDown = false
   if (!(await isManaged($))) {
     const next: Headroom = { ...cur, isOn, setup, route: 'direct', why: 'scripted run or another provider: left as launched' }
     await update($, headroom, () => next)
+    $.ui.status(undefined)
     return next
   }
   if (setup === 'unsupported') {
@@ -174,6 +179,7 @@ async function apply($: EngineInterface): Promise<Headroom> {
     why = 'compressing through the proxy'
   } else {
     why = 'proxy is not healthy; going direct so Claude keeps working'
+    isProxyDown = true
   }
   // Compare with the session's real base URL, not the saved state: a resumed
   // or restarted session keeps the saved route but starts from its launch env.
@@ -194,8 +200,9 @@ async function apply($: EngineInterface): Promise<Headroom> {
         : `this session cannot switch routes (${deny}); ask your admin to install headroom-session for your organization`
     }
   }
-  const next: Headroom = { ...cur, isOn, setup, route, why }
+  const next: Headroom = { ...cur, isOn, setup, route, why, isProxyDown: isProxyDown && route === 'direct' }
   await update($, headroom, () => next)
+  showStatus($, next)
   return next
 }
 
@@ -207,6 +214,7 @@ async function setChoice($: EngineInterface, choice: Headroom['choice']) {
 
 async function setGlobal($: EngineInterface, isOn: boolean) {
   await update($, headroom, h => ({ ...h, isSwitching: true }))
+  $.ui.status('Headroom (switching…)')
   await writeIsOn($, isOn)
   let ok = true
   if (isOn) ok = await startProxy($, true)
@@ -225,7 +233,10 @@ async function runSetup($: EngineInterface): Promise<string> {
     await update($, headroom, h => ({ ...h, setup: 'unsupported' as const }))
     return 'headroom-session works on macOS only.'
   }
-  const step = (setupStep: string) => update($, headroom, h => ({ ...h, setup: 'installing' as const, setupStep, isBandOpen: true }))
+  const step = async (setupStep: string) => {
+    await update($, headroom, h => ({ ...h, setup: 'installing' as const, setupStep, isBandOpen: true, isBandHidden: false }))
+    showStatus($, await read($, headroom))
+  }
   const fail = async (msg: string) => {
     await update($, headroom, h => ({ ...h, setup: 'missing' as const, setupStep: msg }))
     await apply($)
@@ -270,7 +281,22 @@ async function runSetup($: EngineInterface): Promise<string> {
   }
 }
 
-const toggleBand = ($: EngineInterface) => update($, headroom, h => ({ ...h, isBandOpen: !h.isBandOpen }))
+// Mobile and the IDE have no SessionMode footer, so there the bar is open by
+// default (once headroom is set up) to keep its buttons reachable; Hide sticks.
+const hasNoFooter = (surface: string) => surface === 'mobile' || surface === 'vscode'
+
+function isBandShown(st: Headroom, surface: string): boolean {
+  if (st.isBandOpen) return true
+  const isSetUp = st.setup === 'ready' || st.setup === 'installing'
+  return hasNoFooter(surface) && isSetUp && st.isBandHidden !== true
+}
+
+// Flips the bar from what was showing: on a footerless surface a closed-by-default
+// bar counts as open, so the first press hides it.
+const toggleBand = ($: EngineInterface, surface = 'desktop') => update($, headroom, h => {
+  const isOpen = !isBandShown(h, surface)
+  return { ...h, isBandOpen: isOpen, isBandHidden: !isOpen }
+})
 
 const num = (n: unknown) => (typeof n === 'number' ? Math.round(n).toLocaleString('en-US') : 'n/a')
 const usd = (n: unknown) => (typeof n === 'number' ? `$${n.toFixed(2)}` : 'n/a')
@@ -318,7 +344,16 @@ async function openStats($: EngineInterface) {
 
 function footerLabel(st: Headroom): string {
   if (st.setup === 'installing') return 'Headroom (setting up…)'
-  return `Headroom (${st.isOn ? 'On' : 'Off'}${st.isOn && st.route === 'direct' ? ', direct' : ''})`
+  if (!st.isOn) return 'Headroom (Off)'
+  if (st.route === 'proxy') return 'Headroom (On)'
+  return `Headroom (On, ${st.isProxyDown ? 'proxy down' : 'direct'})`
+}
+
+// The status line under the prompt, shown on every surface (mobile and the IDE
+// have no footer button). Quiet until headroom is set up.
+function showStatus($: EngineInterface, st: Headroom) {
+  const isSetUp = st.setup === 'ready' || st.setup === 'installing'
+  $.ui.status(isSetUp ? footerLabel(st) : undefined)
 }
 
 export const register: Register = on => {
@@ -367,7 +402,7 @@ export const register: Register = on => {
     return (
       <Box flexDirection="row" alignItems="center" columnGap={1}>
         {e.props.modes.length > 0 && <Text dimColor>{e.props.modes.join(' & ')}</Text>}
-        <Button key="headroom" label={footerLabel(st)} plain onPress={() => toggleBand($)} />
+        <Button key="headroom" label={footerLabel(st)} plain onPress={() => toggleBand($, e.surface)} />
       </Box>
     )
   })
@@ -375,7 +410,7 @@ export const register: Register = on => {
   // The bar above the prompt, only while toggled open.
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const st = await read($, headroom)
-    if (e.props.hasSurvey || !st.isBandOpen) return next(e)
+    if (e.props.hasSurvey || !isBandShown(st, e.surface)) return next(e)
     const { Box, Button, Text } = $.ui.resolve(e)
 
     if (st.setup === 'missing' || st.setup === 'installing' || st.setup === 'unsupported') {
@@ -388,7 +423,7 @@ export const register: Register = on => {
               : st.setupStep ? st.setupStep : `saves tokens by compressing context locally. ${SETUP_HELP}`}
           </Text>
           {st.setup === 'missing' && <Button key="setup" label="Set up" plain onPress={() => { void runSetup($) }} />}
-          <Button key="hide" label="Hide" plain onPress={() => toggleBand($)} />
+          <Button key="hide" label="Hide" plain onPress={() => toggleBand($, e.surface)} />
         </Box>
       )
     }
@@ -410,7 +445,7 @@ export const register: Register = on => {
             : <Button key="on" label="Turn on" plain onPress={() => setGlobal($, true)} />
         )}
         <Button key="stats" label="Stats" plain onPress={() => openStats($)} />
-        <Button key="hide" label="Hide" plain onPress={() => toggleBand($)} />
+        <Button key="hide" label="Hide" plain onPress={() => toggleBand($, e.surface)} />
       </Box>
     )
   })

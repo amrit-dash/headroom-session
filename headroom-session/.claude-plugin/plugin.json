@@ -1,6 +1,6 @@
 {
   "name": "headroom-session",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "description": "Routes Claude Code sessions (desktop app, terminal, IDE) through a local headroom compression proxy to save tokens, with one-click setup, a footer toggle and a savings view. macOS.",
   "types": "./types/index.d.ts"
 }

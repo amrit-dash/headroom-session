@@ -60,7 +60,7 @@ This mod changes `ANTHROPIC_BASE_URL` per session to `http://127.0.0.1:8787`, on
 {
   "extraKnownMarketplaces": {
     "headroom-tools": {
-      "source": { "source": "github", "repo": "amrit-dash/headroom-session", "ref": "v2.1.0" }
+      "source": { "source": "github", "repo": "amrit-dash/headroom-session", "ref": "v2.1.1" }
     }
   },
   "enabledPlugins": { "headroom-session@headroom-tools": true },

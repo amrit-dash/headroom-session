@@ -95,3 +95,39 @@ test('a session that may not switch routes says so and keeps working', async ($,
   expect(JSON.stringify(out)).toContain('goes direct')
   expect(JSON.stringify(out)).toContain('ask your admin')
 })
+
+test('status line follows the route on every surface', async ($, on) => {
+  on('ui.render', ($, e) => { const { Text } = $.ui.resolve(e); return <Text>engine</Text> })
+  on('env.get', (_, e) => ({ value: e.name === 'HOME' ? '/Users/friend' : e.name === 'CLAUDE_CODE_ENTRYPOINT' ? 'claude-desktop' : undefined }))
+  on('fs.read', () => ({ value: '{"on":true}' }))
+  on('fs.exists', () => ({ value: true }))
+  on('env.set', () => ({ value: {} }))
+  let isUp = true
+  on('process.run', (_, e) => (e.argv.some(a => a.endsWith('/health')) && !isUp
+    ? { value: { exitCode: 7, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+    : ok('ok')))
+  const lines: (string | undefined)[] = []
+  on('ui.status', (_, e) => { lines.push(e.text); return { value: undefined } })
+  await $.command.run({ command: 'headroom', args: 'status' })
+  expect(lines.at(-1)).toBe('Headroom (On)')
+  isUp = false
+  await $.command.run({ command: 'headroom', args: 'status' })
+  expect(lines.at(-1)).toBe('Headroom (On, proxy down)')
+})
+
+test('on mobile the bar opens by default and Hide sticks', async ($, on) => {
+  on('ui.render', ($, e) => { const { Text } = $.ui.resolve(e); return <Text>engine</Text> })
+  on('env.get', (_, e) => ({ value: e.name === 'HOME' ? '/Users/friend' : e.name === 'CLAUDE_CODE_ENTRYPOINT' ? 'claude-desktop' : undefined }))
+  on('fs.read', () => ({ value: '{"on":true}' }))
+  on('fs.exists', () => ({ value: true }))
+  on('env.set', () => ({ value: {} }))
+  on('process.run', () => ok('ok'))
+  await $.command.run({ command: 'headroom', args: 'status' })
+  const mobile = await $.ui.mount({ plugin: 'headroom-session', surface: 'mobile', component: 'AbovePrompt', props: { hasSurvey: false } })
+  const desktop = await $.ui.mount(at('AbovePrompt', { hasSurvey: false }))
+  expect(await mobile.find({ type: 'Button', key: 'direct' })).toBeDefined()
+  expect(await desktop.find({ type: 'Button', key: 'stats' })).toBeUndefined()
+  await mobile.press({ key: 'hide' })
+  expect(await mobile.find({ type: 'Button', key: 'stats' })).toBeUndefined()
+  await mobile.unmount(); await desktop.unmount()
+})
